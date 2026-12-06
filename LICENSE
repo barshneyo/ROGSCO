@@ -1,21 +1,25 @@
-MIT License
+Copyright (c) 2026 Barshneyo Chakraborty. All rights reserved.
 
-Copyright (c) 2026 Barshneyo Chakraborty
+This repository describes unpublished MSc thesis work (ROGSCO), carried out at
+Ramakrishna Mission Vivekananda Educational and Research Institute (RKMVERI),
+Belur, India. Its text, figures, results and design are the author's original
+work and are protected by copyright.
 
-Permission is hereby NOT granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+No licence is granted. Without the author's prior written consent, you may not:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+  1. copy, reproduce, modify, translate or adapt any part of this repository;
+  2. publish, distribute, upload or display it elsewhere, in whole or in part;
+  3. present its ideas, methods, results or figures as your own, or use them in
+     any thesis, paper, report, product, competition or other submission;
+  4. reimplement or commercialise the system described here;
+  5. use it to train, fine-tune or evaluate any machine-learning or AI system,
+     or collect it by scraping or other automated means.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Viewing this repository on GitHub, and short quotations with full attribution
+for review or citation, are permitted.
+
+Any unauthorised use will be treated as copyright infringement and as academic
+misconduct, and may be reported to the institutions concerned and pursued under
+applicable law.
+
+Requests for permission: cbarshneyo@gmail.com
