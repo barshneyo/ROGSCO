@@ -1,14 +1,13 @@
-# ROGSCO
 # ROGSCO — Resilient Online Graph-based Supply Chain Optimization
 
 **Graph ML and reinforcement learning for disruption-robust fuel distribution.** ROGSCO plans how tanker trucks carry fuel
 from terminals to retail stations when roads close, refineries fall short and demand surges, all at once. It runs on the real road
 network of Philadelphia (30 depots, 160 stations, 3,363 roads), and its disruptions are calibrated to about 20 years of public records.
 
-> **Write-up only.** ROGSCO is my MSc thesis at RKMVERI, Belur (supervised by Br. Bhashwarachaitanya, Dr. Tamal Tanu Biswas).
+> **Write-up only.** ROGSCO is my MSc thesis at RKMVERI, Belur (supervised by Br. Bhashwarachaitanya (Tamal Maharaj)).
 > The code will be released after the thesis is submitted.
 
-<p align="center"><img src="figures/dgkcgc_clusters_philadelphia.png" width="620" alt="DGKCGC delivery zones on Philadelphia's road network"></p>
+<p align="center"><img src="dgkcgc_clusters_philadelphia.png" width="620" alt="DGKCGC delivery zones on Philadelphia's road network"></p>
 
 ## The problem
 
@@ -62,7 +61,7 @@ slightly fresher on average.
 
 **Dispatch.** On 208 test problems, with the RL agent averaged over three seeds:
 
-<p align="center"><img src="figures/dispatch_results_case3A.png" width="900" alt="Robust cost, hazmat violations and unmet demand of the RL agent and four industrial planners"></p>
+<p align="center"><img src="dispatch_results_case3A.png" width="900" alt="Robust cost, hazmat violations and unmet demand of the RL agent and four industrial planners"></p>
 
 | Planner | Closure-robust cost | Hazmat violations / plan | Unmet under closures | Trucks / plan | Planning time |
 |---|---:|---:|---:|---:|---:|
@@ -76,7 +75,7 @@ slightly fresher on average.
 - The agent cuts the closure-robust cost by **34%** against plain OR-Tools and **27%** against Clarke–Wright, in every seed, with
   10–14× fewer hazmat violations and the least unmet demand of any planner.
 - Against the hazmat-aware planners, the greedy agent is 3.2% behind OR-Tools and 4.0% ahead of Clarke–Wright. Sampling eight plans,
-  it beats both, by 1.3% and 8.1%, in all three seeds, while planning in milliseconds.
+  it beats both, by 1.2% and 8.1%, in all three seeds, while planning in milliseconds.
 - **The trade-off.** The agent buys its robustness with many small, partly filled trucks (6.2 per plan against OR-Tools' 2.6).
 
 **Truck-loading rules.** I retrained the agent under 29 loading settings: a minimum share delivered per trip, the load at departure
@@ -85,7 +84,7 @@ cut the fleet by up to 58% and fuel per stop by up to 29%, but raise the closure
 plain OR-Tools in every setting (by at least 9.5%) and behind hazmat-aware OR-Tools in every setting. At a 99% load, the legal
 maximum, its result matches the unconstrained run.
 
-<p align="center"><img src="figures/loading_rules_sweep.png" width="820" alt="RL agent's gain over each planner and trucks per plan under three loading rules"></p>
+<p align="center"><img src="loading_rules_sweep.png" width="820" alt="RL agent's gain over each planner and trucks per plan under three loading rules"></p>
 
 **Do the disruptors cause one another?** Before coupling the disruptors in the model, I tested four cause-and-effect links (for
 example, road disruption leading to supplier failure) on about 20 years of weekly EIA, NOAA and OpenFEMA data. None holds once the
