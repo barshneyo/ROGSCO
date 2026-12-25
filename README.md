@@ -7,7 +7,7 @@ network of Philadelphia (30 depots, 160 stations, 3,363 roads), and its disrupti
 > **Write-up only.** ROGSCO is my MSc thesis at RKMVERI, Belur (supervised by Br. Bhashwarachaitanya (Tamal Maharaj)).
 > The code will be released after the thesis is submitted.
 
-<p align="center"><img src="dgkcgc_clusters_philadelphia.png" width="620" alt="DGKCGC delivery zones on Philadelphia's road network"></p>
+<p align="center"><img src="dgkcgc_clusters_philadelphia%20(1).png" width="620" alt="DGKCGC delivery zones on Philadelphia's road network"></p>
 
 ## The problem
 
@@ -43,12 +43,79 @@ flowchart LR
   validation, so the zones are refreshed only when something changes.
 - **RL dispatch agent**. One shared Transformer encoder with two heads chooses the depot, then the stops, inside each zone. It is
   trained with REINFORCE on a closure-robust objective over closure scenarios sampled from the forecaster,
-  $J(\pi) = 0.5\,\mathbb{E}[c] + 0.5\,\mathrm{CVaR}_{0.75}[c]$, where the cost $c$ counts distance, a charge per truck, detours,
+  $`J(\pi) = 0.5\,\mathbb{E}[c] + 0.5\,\mathrm{CVaR}_{0.75}[c]`$, where the cost $`c`$ counts distance, a charge per truck, detours,
   unmet demand, hazmat exposure over a per-route budget, and road risk.
-- **Optimisation model**. A mixed-integer programme, solved with HiGHS, that plans the day for a given fleet. It lists every allowed trip
-  in each zone, picks the best set of trips, and divides the tankers between zones. It handles small, medium and large tankers with
-  compartments, depot stock, working hours, hazmat exposure, breakdowns and the CVaR of road closures. It reports how far its plan can
-  be from the best possible one and gives a reason for every station it leaves out.
+- **Optimisation model**. A mixed-integer programme, solved with HiGHS, that plans the day for the operator's own fleet, reports how far
+  that plan can be from the best possible one, and gives a reason for every station it leaves out. The full model is given below.
+
+## The optimisation model
+
+The RL agent re-plans in milliseconds but cannot say how far its plan is from the best one. The optimisation model answers a different
+question: **given the tankers an operator owns, which stations should each of them serve today, and how good is that plan?** The operator
+enters the fleet, the prices and the working rules. The pipeline supplies the zones, the closure probabilities, the stations' demand and
+the depots' stock.
+
+**The rules**
+
+| Topic | Rule |
+|---|---|
+| Stations | Served by at most one truck a day, with no split deliveries; open for delivery at any hour |
+| Trips | At most three stops, starting and ending at the same depot; a truck may make several trips a day |
+| Tankers | Small, medium and large, with 1, 2 and 3 compartments; one compartment serves one station |
+| Load | Every truck leaves filled to exactly a set share γ of its tank, and only if the depot holds that much |
+| Closed roads | No leg into a station whose road is more than 50% likely to be closed; otherwise take the detour if it is allowed and cheaper, or skip the station |
+| Hazmat | A trip's expected exposure to closed roads above 0.6 is penalised |
+| Hours | Each trip and each truck's day have a time limit, including loading and unloading |
+| Breakdowns | If a truck breaks down, the rest of its trip is lost |
+
+**Step 1: choose the trips in each zone.** With at most three stops, every allowed trip can be listed in advance. The model picks the
+best set of them:
+
+```math
+\min\ \sum_j m_j\Bigl(1-\sum_{r \ni j} y_r\Bigr) + \sum_r d_r\,y_r + (1-\mu)\,\frac{1}{K}\sum_k C_k + \mu\Bigl[\eta + \frac{1}{(1-\alpha)K}\sum_k \sigma_k\Bigr]
+```
+
+subject to
+
+```math
+\begin{aligned}
+& C_k = \sum_r c_r^k\,y_r,\quad \sigma_k \ge C_k-\eta,\quad \sigma_k \ge 0 & \quad & \text{for every scenario } k \\
+& \sum_{r \ni j} y_r \le 1 & & \text{for every station } j \\
+& a_r\,y_r + \sum_{r' \prec r} o_{r'}\,y_{r'} \le S_i & & \text{for every trip } r \text{ of depot } i \\
+& \sum_{r \in \mathcal{R}_s} h_r\,y_r \le W N_s & & \text{for every tanker size } s \\
+& y_r \in \lbrace 0,1 \rbrace & & \text{for every trip } r
+\end{aligned}
+```
+
+| Symbol | Meaning |
+|---|---|
+| $`y_r`$ | 1 if trip $`r`$ is used, 0 if not |
+| $`m_j`$ | price of leaving station $`j`$ without fuel, in proportion to its demand |
+| $`d_r`$ | cost of trip $`r`$ that does not depend on closures: departure, distance, load carried, exposure penalty and expected breakdown loss |
+| $`c_r^k,\ C_k`$ | closure cost of trip $`r`$, and of the whole plan, in scenario $`k`$ |
+| $`K`$ | number of closure scenarios (16), drawn from the forecaster's probabilities |
+| $`\eta,\ \sigma_k`$ | helper variables that measure the CVaR, the average of the worst 25% of scenarios ($`\alpha = 0.75`$) |
+| $`\mu`$ | weight on those worst scenarios (0.5) |
+| $`a_r,\ o_r`$ | fuel loaded and fuel delivered on trip $`r`$ |
+| $`r' \prec r`$ | trips of the same depot that leave before trip $`r`$ |
+| $`S_i`$ | stock of depot $`i`$ |
+| $`h_r,\ W,\ N_s`$ | hours of trip $`r`$, working hours per truck per day, and number of tankers of size $`s`$ |
+| $`\mathcal{R}_s`$ | trips made by tankers of size $`s`$ |
+
+In order, the objective adds the price of missed stations, the cost of the trips, the average closure cost and the cost of the worst
+closures. The constraints serve each station at most once, keep every depot within its stock, and keep every tanker size within its
+working hours.
+
+**Step 2: divide the tankers between the zones.** Step 1 is solved for every useful number of tankers, which gives each zone $`c`$ a table
+of best costs $`G_c`$. The fleet is then split to minimise the total:
+
+```math
+\min \sum_c G_c(N^c) \qquad \text{subject to}\qquad \sum_c N_s^c \le N_s \quad \text{for every tanker size } s
+```
+
+**How good is the plan?** Both steps are solved with HiGHS. A lower bound from column generation then shows the most that any other plan
+could save. Every plan is fitted into a timetable, re-checked from its stops alone, and scored on 2,000 closure draws that the solver has
+not seen.
 
 ## Results (Case 3A: all three disruptors)
 
@@ -71,7 +138,7 @@ slightly fresher on average (0.108 against 0.130).
 
 On 272 test problems, with the RL agent averaged over three seeds. OR-Tools with the hazmat objective had up to 5 s per problem.
 
-<p align="center"><img src="dispatch_results_case3A.png" width="900" alt="Robust cost, hazmat violations and unmet demand of the RL agent and four industrial planners"></p>
+<p align="center"><img src="dispatch_results_case3A%20(1).png" width="900" alt="Robust cost, hazmat violations and unmet demand of the RL agent and four industrial planners"></p>
 
 | Planner | Closure-robust cost | Hazmat violations / plan | Unmet under closures | Trucks / plan | Planning time |
 |---|---:|---:|---:|---:|---:|
@@ -95,7 +162,7 @@ On 272 test problems, with the RL agent averaged over three seeds. OR-Tools with
 per stop by up to 25%, but raise the closure-robust cost by up to 26%. The agent stays ahead of plain OR-Tools in 30 of the 31 settings
 and behind hazmat-aware OR-Tools in all of them.
 
-<p align="center"><img src="loading_rules_sweep.png" width="820" alt="RL agent's gain over each planner and trucks per plan under three loading rules"></p>
+<p align="center"><img src="loading_rules_sweep%20(1).png" width="820" alt="RL agent's gain over each planner and trucks per plan under three loading rules"></p>
 
 ### The plan of the day: the optimisation model
 
