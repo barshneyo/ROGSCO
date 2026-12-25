@@ -1,6 +1,6 @@
 # ROGSCO — Resilient Online Graph-based Supply Chain Optimization
 
-**Graph ML and reinforcement learning for disruption-robust fuel distribution.** ROGSCO plans how tanker trucks carry fuel
+**Graph ML, reinforcement learning and exact optimisation for disruption-robust fuel distribution.** ROGSCO plans how tanker trucks carry fuel
 from terminals to retail stations when roads close, refineries fall short and demand surges, all at once. It runs on the real road
 network of Philadelphia (30 depots, 160 stations, 3,363 roads), and its disruptions are calibrated to about 20 years of public records.
 
@@ -27,6 +27,8 @@ flowchart LR
     G --> F["TrB-STRA-GAT<br/>graph-attention forecast of<br/>next-step road closures"]
     C --> R["RL dispatch agent<br/>CVaR-robust, hazmat-aware"]
     F --> R
+    C --> O["Optimisation model<br/>exact daily plan<br/>with a cost bound"]
+    F --> O
     F --> P["Control plane<br/>event + risk-residual trigger"]
     P -- "re-cluster" --> C
     P -- "re-plan" --> R
@@ -43,50 +45,90 @@ flowchart LR
   trained with REINFORCE on a closure-robust objective over closure scenarios sampled from the forecaster,
   $J(\pi) = 0.5\,\mathbb{E}[c] + 0.5\,\mathrm{CVaR}_{0.75}[c]$, where the cost $c$ counts distance, a charge per truck, detours,
   unmet demand, hazmat exposure over a per-route budget, and road risk.
+- **Optimisation model**. A mixed-integer programme, solved with HiGHS, that plans the day for a given fleet. It lists every allowed trip
+  in each zone, picks the best set of trips, and divides the tankers between zones. It handles small, medium and large tankers with
+  compartments, depot stock, working hours, hazmat exposure, breakdowns and the CVaR of road closures. It reports how far its plan can
+  be from the best possible one and gives a reason for every station it leaves out.
 
 ## Results (Case 3A: all three disruptors)
 
 All results are in simulation: the road network and the disruption rates are real, while per-road closures are simulated, because no
 public per-road closure record exists.
 
-**Clustering.** With learned leaders, DGKCGC beats a MinCutPool GNN baseline (same leaders, rules and training target) in **88%** of
-1,800 disrupted trials. With area-coverage leaders it wins only 14%, so the choice of leaders decides the comparison.
+**Clustering.** With learned leaders, DGKCGC beats a MinCutPool GNN baseline (same leaders, rules and training target) in **99.2%** of
+1,800 disrupted trials, and in 99.6% in the two cases with fewer disruptors. The choice of leaders matters: with area-coverage leaders
+it wins 67% here and only 5% when road closures are the only disruptor. The baseline also ends with more clusters (23 against 17), so part
+of the margin may come from that.
 
-**Forecasting.** TrB-STRA-GAT reaches a test AUC of **0.908** on all roads against 0.819 for persistence (0.769 on roads about to close),
-and is well calibrated (ECE 0.006). Its risk-aware attention terms, the core of the fraud-detection model, add no measurable accuracy.
+**Forecasting.** TrB-STRA-GAT reaches a test AUC of **0.925** on all roads against 0.851 for persistence (0.769 on roads about to close),
+and is well calibrated (ECE 0.008). Its risk-aware attention terms, the core of the fraud-detection model, add no measurable accuracy.
 
-**Control.** The trigger re-clusters on **3.6%** of time steps. In the five steps after a disruption its zones are the freshest of the
-three policies tested (staleness 0.183, against 0.291 for a fixed schedule with the same budget), although the fixed schedule is
-slightly fresher on average.
+**Control.** The trigger re-clusters on **4.5%** of time steps. In the five steps after a disruption its zones are the freshest of the
+three policies tested (staleness 0.047, against 0.083 for a fixed schedule with the same budget), although the fixed schedule is
+slightly fresher on average (0.108 against 0.130).
 
-**Dispatch.** On 208 test problems, with the RL agent averaged over three seeds:
+### Urgent re-planning: the RL agent
+
+On 272 test problems, with the RL agent averaged over three seeds. OR-Tools with the hazmat objective had up to 5 s per problem.
 
 <p align="center"><img src="dispatch_results_case3A.png" width="900" alt="Robust cost, hazmat violations and unmet demand of the RL agent and four industrial planners"></p>
 
 | Planner | Closure-robust cost | Hazmat violations / plan | Unmet under closures | Trucks / plan | Planning time |
 |---|---:|---:|---:|---:|---:|
-| **RL agent (greedy)** | 2.873 | 0.054 | 26.5% | 6.2 | 2 ms |
-| **RL agent (best of 8)** | **2.749** | 0.020 | **26.1%** | 5.9 | 2 ms |
-| OR-Tools (guided local search) | 4.370 | 0.745 | 31.3% | 2.6 | 0.5 s |
-| Clarke–Wright savings | 3.937 | 0.537 | 28.0% | 2.9 | < 1 ms |
-| OR-Tools + hazmat objective | 2.784 | **0.014** | 28.3% | 3.3 | 0.5 s |
-| Clarke–Wright + hazmat limit | 2.992 | 0.070 | 27.4% | 3.6 | < 1 ms |
+| **RL agent (greedy)** | 3.772 | 0.027 | 43.0% | 5.3 | 2 ms |
+| **RL agent (best of 8)** | 3.716 | 0.007 | **42.9%** | 5.1 | 3 ms |
+| OR-Tools (guided local search) | 5.350 | 0.747 | 48.1% | 2.0 | 0.4 s |
+| Clarke–Wright savings | 4.938 | 0.542 | 44.7% | 2.6 | 2 ms |
+| OR-Tools + hazmat objective | **3.714** | **0.000** | 44.6% | 2.8 | up to 5 s |
+| Clarke–Wright + hazmat limit | 3.884 | 0.018 | 44.0% | 3.2 | < 1 ms |
 
-- The agent cuts the closure-robust cost by **34%** against plain OR-Tools and **27%** against Clarke–Wright, in every seed, with
-  10–14× fewer hazmat violations and the least unmet demand of any planner.
-- Against the hazmat-aware planners, the greedy agent is 3.2% behind OR-Tools and 4.0% ahead of Clarke–Wright. Sampling eight plans,
-  it beats both, by 1.2% and 8.1%, in all three seeds, while planning in milliseconds.
-- **The trade-off.** The agent buys its robustness with many small, partly filled trucks (6.2 per plan against OR-Tools' 2.6).
+- **Against planners that ignore hazmat risk, it wins clearly.** It cuts the closure-robust cost by **29%** against OR-Tools and 24%
+  against Clarke–Wright, in every seed, with far fewer hazmat violations.
+- **Against hazmat-aware Clarke–Wright, it wins:** by 2.9% with one plan and **4.3%** with the best of eight, in every seed.
+- **Against hazmat-aware OR-Tools, it depends on the time allowed.** At 0.5 s per problem the agent wins by 2.3% (one plan) and 3.7%
+  (best of eight). With up to 5 s, OR-Tools wins by 1.7% and 0.2%.
+- **The trade-off.** The agent buys its robustness with many small, partly filled trucks: 5.3 per plan, against 2.0 for OR-Tools and
+  2.8 for hazmat-aware OR-Tools.
 
-**Truck-loading rules.** I retrained the agent under 29 loading settings: a minimum share delivered per trip, the load at departure
-(including the 20–80% band in which an undivided tank sloshes) and a cap on the fuel a truck brings back. Rules that force fuller trucks
-cut the fleet by up to 58% and fuel per stop by up to 29%, but raise the closure-robust cost by up to 37%. The agent stays ahead of
-plain OR-Tools in every setting (by at least 9.5%) and behind hazmat-aware OR-Tools in every setting. At a 99% load, the legal
-maximum, its result matches the unconstrained run.
+**Truck-loading rules.** I retrained the agent under 31 loading settings: a minimum share delivered per trip, an exact load at departure
+(10% to 99% of the tank) and a cap on the fuel a truck brings back. Rules that force fuller trucks cut the fleet by up to 54% and fuel
+per stop by up to 25%, but raise the closure-robust cost by up to 26%. The agent stays ahead of plain OR-Tools in 30 of the 31 settings
+and behind hazmat-aware OR-Tools in all of them.
 
 <p align="center"><img src="loading_rules_sweep.png" width="820" alt="RL agent's gain over each planner and trucks per plan under three loading rules"></p>
 
-**Do the disruptors cause one another?** Before coupling the disruptors in the model, I tested four cause-and-effect links (for
+### The plan of the day: the optimisation model
+
+Five test days with nine tankers (five small, three medium, one large). OR-Tools and Clarke–Wright follow the same hazmat, stock,
+compartment, load and working-hour rules, with the same trucks in the same zones. Fleet, prices and hours are illustrative.
+
+<p align="center"><img src="optimisation_model_results.png" width="900" alt="Cost of the industrial planners minus the cost of the optimisation model, by day and by zone size, and stations served at each load level"></p>
+
+In (a) and (b), bars above zero mean that the planner costs more than the optimisation model.
+
+| Average per day | Optimisation model | OR-Tools + hazmat | Clarke–Wright + hazmat |
+|---|---:|---:|---:|
+| Cost of the day | **$75,602** | $75,770 (+0.2%) | $77,835 (+3.0%) |
+| Stations served (of 160) | **88.6** | 87.4 | 86.6 |
+| Fuel delivered (gallons) | **296,384** | 295,684 | 289,115 |
+| Trips above the hazmat exposure limit | 0.8 | **0.6** | **0.6** |
+| Furthest the plan can be from the best one | **1.6%** | not known | not known |
+| Planning time, all five days | 230 s | 637 s | **2 s** |
+
+- **Against hazmat-aware Clarke–Wright, it wins on all five days.** With the same nine tankers it delivers 2.5% more fuel (7,269
+  gallons a day) and serves two more stations.
+- **Against hazmat-aware OR-Tools, it is nearly a tie.** Over 28 daily zone plans it wins 7, ties 18 and loses 3. It never loses in zones
+  of 12–16 stations; in the largest zone (54 stations) it is cheaper on two days and dearer on three. What it adds is the cost bound, the
+  split of the fleet between zones and the reason for each missed station.
+- **What it tells an operator.** Nine tankers reach only 55% of the stations, and they spend most of their hours loading and unloading,
+  not driving. More tankers or faster loading would help more than shorter routes.
+
+Most of the daily cost is the price put on stations that get no fuel ($1,000 for an average station), so the differences in dollars
+scale with that price. Planning times come from different machines and show scale only.
+
+### Do the disruptors cause one another?
+
+Before coupling the disruptors in the model, I tested four cause-and-effect links (for
 example, road disruption leading to supplier failure) on about 20 years of weekly EIA, NOAA and OpenFEMA data. None holds once the
 calendar is controlled for (coupling strength κ = 0–0.11). ROGSCO therefore models the disruptors as co-occurring, driven by shared
 weather and seasons, rather than as causing one another.
@@ -96,13 +138,14 @@ weather and seasons, rather than as causing one another.
 - **Simulation.** Results come from one city and simulated closures, so they show that the components learn and compare fairly, not
   that they beat real dispatch.
 - **This is the offline version.** An online version, running on live feeds, is next.
-- **Consolidation.** The agent's fleet is its weak point; an operator would want fewer, fuller trucks.
+- **Consolidation.** The agent's fleet is its weak point; an operator would want fewer, fuller trucks. The optimisation model fixes the
+  fleet and fills every truck, but it has been tested on five days of one case, and it leaves some zones without fuel.
 
 ## Data
 
 OpenStreetMap (network and fuel stations); PHMSA hazardous-liquid incident files, 2006–2026; EIA weekly refinery utilisation and
-product supplied; OpenFEMA disaster declarations; and, in the other thesis cases, public road, bridge, weather and labour datasets
-for the 18 disruption factors.
+product supplied; OpenFEMA disaster declarations; and public road, bridge, weather and labour datasets for the other disruption
+factors.
 
 ---
 Barshneyo Chakraborty · [LinkedIn](https://www.linkedin.com/in/barshneyo-chakraborty/) · cbarshneyo@gmail.com
